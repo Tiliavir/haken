@@ -1,10 +1,11 @@
 /** *Quick add* dialog of *Focus* (chapter 8, Screens: List; ADR-20261107-focus-quick-add). */
 import type { TaskItem } from "../../app/service.js";
+import { localDate, type QuickAddGroup, quickAddGroups } from "../../app/views.js";
 import type { Ctx } from "../context.js";
 import { fill, h } from "../dom.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
-import { localDate, type QuickAddGroup, quickAddGroups } from "../views.js";
+
 import { metaLine } from "./taskparts.js";
 
 function groupTitle(g: QuickAddGroup): string {

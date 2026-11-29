@@ -1,12 +1,25 @@
-/** Smart lists: views over the user's lists, never stored on the server (chapter 8). */
-import type { ListItem, Snapshot, TaskItem } from "../app/service.js";
+/**
+ * Views: what a list, a label view or a smart list shows, and in which
+ * order a drop there is written. The UI renders these and the service
+ * reorders by them, so both see the same tasks. Never stored on the server
+ * (chapter 8).
+ */
 import { byCodeUnit } from "../domain/compare.js";
 import { HakenError } from "../domain/errors.js";
-import { compareFocus, type FocusPart } from "../domain/focus.js";
+import { asFocusOrder, compareFocus, type FocusPart } from "../domain/focus.js";
 import { sortLabels } from "../domain/labels.js";
 import { compareTasks } from "../domain/order.js";
-import type { Due } from "../domain/vtodo.js";
-import type { ListId, SmartId } from "./route.js";
+import type { Due, TaskView } from "../domain/vtodo.js";
+import type { ListItem, Snapshot, TaskItem } from "./service.js";
+
+export type SmartId = "focus" | "important" | "planned" | "all";
+export const SMART: readonly SmartId[] = ["focus", "important", "planned", "all"];
+
+/** A view: a smart list, a list or a label. */
+export type ListId =
+  | { readonly kind: "smart"; readonly id: SmartId }
+  | { readonly kind: "list"; readonly href: string }
+  | { readonly kind: "label"; readonly name: string };
 
 /** Device-local calendar date `YYYY-MM-DD`. */
 export function localDate(instant: number): string {
@@ -16,32 +29,6 @@ export function localDate(instant: number): string {
 
 export function dueDate(due: Due): string {
   return due.kind === "date" ? due.date : localDate(due.instant);
-}
-
-/** Device-local time of day `HH:MM` of a due date-time; `""` for a date. */
-export function dueClock(due: Due): string {
-  if (due.kind === "date") return "";
-  const d = new Date(due.instant);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-/**
- * The due value for a date (`YYYY-MM-DD`) and a device-local time (`HH:MM`,
- * `""`: none), as the date and time inputs give them. Throws on anything else.
- */
-export function dueAt(date: string, time: string): Due {
-  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
-  const valid =
-    /^\d{4}-\d{2}-\d{2}$/.test(date) && localDate(new Date(y, mo - 1, d, 12).getTime()) === date;
-  if (!valid) throw new HakenError("ui", "Invalid due date", { date });
-  if (time === "") return { kind: "date", date };
-  const m = /^(\d{2}):(\d{2})$/.exec(time);
-  if (m === null || Number(m[1]) > 23 || Number(m[2]) > 59)
-    throw new HakenError("ui", "Invalid due time", { time });
-  return {
-    kind: "date-time",
-    instant: new Date(y, mo - 1, d, Number(m[1]), Number(m[2])).getTime(),
-  };
 }
 
 function open(item: TaskItem): boolean {
@@ -275,4 +262,46 @@ export function labelUses(snapshot: Snapshot, label: string): number {
 /** The user's lists, without *errorlogs*. */
 export function userLists(snapshot: Snapshot): ListItem[] {
   return snapshot.lists.filter((l) => !l.errorlogs);
+}
+
+/** The open tasks a drop in a view reorders, as shown, and the property the order is written to. */
+export interface ManualOrder {
+  readonly tasks: readonly TaskItem[];
+  /** `tasks`' views sorted as shown; `sortOrder` holds the effective order, for `reorder()`. */
+  readonly views: readonly TaskView[];
+  readonly property: "sortOrder" | "focusOrder";
+}
+
+/**
+ * The manual order `href` is moved in: the open tasks of a list or a label
+ * view (`X-APPLE-SORT-ORDER`), or of the *Focus* part the task is in
+ * (`X-HAKEN-FOCUS-ORDER`). Other views have no manual order.
+ */
+export function manualOrder(
+  snapshot: Snapshot,
+  view: ListId,
+  href: string,
+  now: number,
+): ManualOrder {
+  let tasks: TaskItem[];
+  let part: FocusPart | null = null;
+  if (view.kind === "list") {
+    const list = snapshot.lists.find((l) => l.href === view.href);
+    if (list === undefined) throw new HakenError("app", "Unknown list", { path: view.href });
+    tasks = list.tasks.filter(open);
+  } else if (view.kind === "label") {
+    tasks = labelTasks(snapshot, view.name).filter(open);
+  } else if (view.id === "focus") {
+    const parts = focusParts(snapshot, now);
+    part = parts.due.some((t) => t.href === href) ? "due" : "picked";
+    tasks = parts[part];
+  } else {
+    throw new HakenError("app", "View has no manual order", { view: view.id });
+  }
+  if (!tasks.some((t) => t.href === href))
+    throw new HakenError("app", "Moved task is not in the view", { path: href });
+  const views = tasks.flatMap((t) => (t.view === null ? [] : [t.view]));
+  return part === null
+    ? { tasks, views: views.toSorted(compareTasks), property: "sortOrder" }
+    : { tasks, views: asFocusOrder(views, part), property: "focusOrder" };
 }

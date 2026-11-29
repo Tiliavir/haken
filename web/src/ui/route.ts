@@ -1,13 +1,6 @@
 /** Hash routes: they work on any static host (GitHub Pages) and keep the back button useful. */
+import { type ListId, SMART, type SmartId } from "../app/views.js";
 import { HakenError } from "../domain/errors.js";
-
-export type SmartId = "focus" | "important" | "planned" | "all";
-export const SMART: readonly SmartId[] = ["focus", "important", "planned", "all"];
-
-export type ListId =
-  | { readonly kind: "smart"; readonly id: SmartId }
-  | { readonly kind: "list"; readonly href: string }
-  | { readonly kind: "label"; readonly name: string };
 
 export type Route =
   | { readonly kind: "lists" }

@@ -6,13 +6,14 @@
 import { type ChangelogEntry, loadChangelog, unseen } from "../app/changelog.js";
 import { APP_VERSION } from "../app/errors.js";
 import type { AppService, Notice } from "../app/service.js";
+import { defaultList, type ListId } from "../app/views.js";
 import type { Ctx } from "./context.js";
 import { isDragging, onDragEnd } from "./dnd/sortable.js";
 import { fill, h } from "./dom.js";
 import { flushAll } from "./fields.js";
 import { t } from "./i18n.js";
 import { liveRegion } from "./live.js";
-import { type ListId, parseHash, type Route, toHash } from "./route.js";
+import { parseHash, type Route, toHash } from "./route.js";
 import { HakenList } from "./screens/list.js";
 import { HakenSettings } from "./screens/settings.js";
 import { HakenSetup, reauthDialog } from "./screens/setup.js";
@@ -20,7 +21,6 @@ import { HakenSidebar } from "./screens/sidebar.js";
 import { HakenTask } from "./screens/task.js";
 import { dueLabel } from "./screens/taskparts.js";
 import { applyTheme } from "./theme.js";
-import { defaultList } from "./views.js";
 
 /** Share of the storage quota above which haken warns. */
 const STORAGE_WARN = 0.8;
