@@ -777,9 +777,9 @@ export class AppService extends EventTarget implements ErrorSink {
       (t) => t.invalid === null && readTask(parseResource(t.ics)).parentUid === uid,
     );
     const targets = [record, ...steps];
-    const hrefs = targets.map((t) => t.href);
+    const hrefs = new Set(targets.map((t) => t.href));
     const conflicts = (await store.conflicts())
-      .filter((c) => hrefs.includes(c.href))
+      .filter((c) => hrefs.has(c.href))
       .map((c) => c.id);
     const local = this.localEdit();
     for (const t of targets) local.delete(t);

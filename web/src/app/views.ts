@@ -302,6 +302,6 @@ export function manualOrder(
     throw new HakenError("app", "Moved task is not in the view", { path: href });
   const views = tasks.flatMap((t) => (t.view === null ? [] : [t.view]));
   return part === null
-    ? { tasks, views: views.sort(compareTasks), property: "sortOrder" }
+    ? { tasks, views: views.toSorted(compareTasks), property: "sortOrder" }
     : { tasks, views: asFocusOrder(views, part), property: "focusOrder" };
 }
