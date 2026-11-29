@@ -34,7 +34,6 @@ import {
   type Due,
   parseResource,
   readTask,
-  resourceGroups,
   type TaskEdit,
   type TaskView,
 } from "../domain/vtodo.js";
@@ -54,6 +53,7 @@ import {
   type TaskRecord,
 } from "../store/records.js";
 import { homeOf, type Notice, QUARANTINE, quarantinedHref, SyncRunner } from "../sync/runner.js";
+import { LocalEdit } from "./edits.js";
 import { APP_VERSION, ErrorReporter, type ErrorSink } from "./errors.js";
 
 export type { Frequency, Recurrence, Weekday } from "../domain/recurrence.js";
@@ -231,6 +231,11 @@ export class AppService extends EventTarget implements ErrorSink {
   private requireStore(): AccountStore {
     if (this.store === null) throw new HakenError("app", "No active account");
     return this.store;
+  }
+
+  /** Collects the task writes of one command (`app/edits.ts`). */
+  private localEdit(): LocalEdit {
+    return new LocalEdit(this.isServer, new Date());
   }
 
   private requireAccount(): AccountRecord {
@@ -674,7 +679,8 @@ export class AppService extends EventTarget implements ErrorSink {
     if (titles.includes("")) throw new HakenError("app", "Empty task title");
     const list = this.current.lists.find((l) => l.href === listHref);
     if (list === undefined) throw new HakenError("app", "Unknown list", { path: listHref });
-    const now = new Date();
+    const edit = this.localEdit();
+    const now = edit.now;
     const fallback = appleSeconds(now);
     let parentUid: string | null = null;
     let orderOf: (index: number) => number;
@@ -717,18 +723,8 @@ export class AppService extends EventTarget implements ErrorSink {
         invalid: null,
       };
     });
-    await this.changed({
-      putTasks: records,
-      addOps: this.isServer
-        ? records.map((r) => ({
-            kind: "put" as const,
-            href: r.href,
-            groups: resourceGroups(r.ics),
-            editedAt: now.getTime(),
-          }))
-        : [],
-      expect: records.map((r) => ({ href: r.href, ics: null })),
-    });
+    for (const r of records) edit.create(r);
+    await this.changed(edit.changes());
     return records.map((r) => ({ kind: "ok", href: r.href }));
   }
 
@@ -738,40 +734,23 @@ export class AppService extends EventTarget implements ErrorSink {
 
   private async editNow(href: string, edit: TaskEdit): Promise<void> {
     const record = await this.taskRecord(href);
-    const now = new Date();
     const before = readTask(parseResource(record.ics));
-    const result = applyEdit(record.ics, edit, now);
-    if (result.groups.length === 0) return;
-    const putTasks: TaskRecord[] = [{ ...record, ics: result.ics }];
-    const expect: { href: string; ics: string }[] = [{ href, ics: record.ics }];
-    const addOps: { kind: "put"; href: string; groups: string[]; editedAt: number }[] = [];
-    if (this.isServer)
-      addOps.push({ kind: "put", href, groups: [...result.groups], editedAt: now.getTime() });
+    const local = this.localEdit();
+    const ics = local.edit(record, edit);
+    if (ics === null) return;
     // Advanced: completed, but still open (the last occurrence completes for good).
     const advanced =
       edit.kind === "done" &&
       edit.value &&
       !before.done &&
       before.recurrence !== null &&
-      !readTask(parseResource(result.ics)).done;
+      !readTask(parseResource(ics)).done;
     if (advanced) {
       // The next occurrence starts with its checklist open again, in the same commit.
-      for (const step of await this.stepRecords(record.list, before.uid)) {
-        const reopened = applyEdit(step.ics, { kind: "done", value: false }, now);
-        if (reopened.groups.length === 0) continue;
-        putTasks.push({ ...step, ics: reopened.ics });
-        expect.push({ href: step.href, ics: step.ics });
-        if (this.isServer) {
-          addOps.push({
-            kind: "put",
-            href: step.href,
-            groups: [...reopened.groups],
-            editedAt: now.getTime(),
-          });
-        }
-      }
+      for (const step of await this.stepRecords(record.list, before.uid))
+        local.edit(step, { kind: "done", value: false });
     }
-    await this.changed({ putTasks, addOps, expect });
+    await this.changed(local.changes());
     if (advanced) this.dispatchEvent(new CustomEvent<string>("advanced", { detail: href }));
   }
 
@@ -802,21 +781,9 @@ export class AppService extends EventTarget implements ErrorSink {
     const conflicts = (await store.conflicts())
       .filter((c) => hrefs.includes(c.href))
       .map((c) => c.id);
-    if (!this.isServer) {
-      await this.changed({ deleteTasks: hrefs, deleteConflicts: conflicts });
-      return;
-    }
-    const now = Date.now();
-    await this.changed({
-      putTasks: targets.map((t) => ({ ...t, deleted: true })),
-      addOps: targets.map((t) => ({
-        kind: "delete" as const,
-        href: t.href,
-        groups: [],
-        editedAt: now,
-      })),
-      deleteConflicts: conflicts,
-    });
+    const local = this.localEdit();
+    for (const t of targets) local.delete(t);
+    await this.changed(local.changes({ deleteConflicts: conflicts }));
   }
 
   /** Moves an open top-level task (or a step among its siblings) to `targetIndex`. */
@@ -834,38 +801,7 @@ export class AppService extends EventTarget implements ErrorSink {
         ? list.tasks.filter((t) => t.view !== null && !t.view.done)
         : (list.tasks.find((t) => t.view?.uid === item.view?.parentUid)?.steps ?? []);
     const sorted = viewsOf(siblings).sort(compareTasks);
-    const moves = reorder(sorted, item.view.uid, targetIndex);
-    if (moves.length === 0) return;
-    const store = this.requireStore();
-    const now = new Date();
-    const putTasks: TaskRecord[] = [];
-    const expect: { href: string; ics: string }[] = [];
-    const addOps: { kind: "put"; href: string; groups: string[]; editedAt: number }[] = [];
-    const pairs = await Promise.all(
-      moves.map(async (move) => {
-        const target = siblings.find((s) => s.view?.uid === move.uid);
-        if (target === undefined)
-          throw new HakenError("app", "Reorder target missing", { uid: move.uid });
-        const record = await store.task(target.href);
-        if (record === null)
-          throw new HakenError("app", "Reorder record missing", { path: target.href });
-        return { move, record };
-      }),
-    );
-    for (const { move, record } of pairs) {
-      const result = applyEdit(record.ics, { kind: "sortOrder", value: move.sortOrder }, now);
-      if (result.groups.length === 0) continue;
-      putTasks.push({ ...record, ics: result.ics });
-      expect.push({ href: record.href, ics: record.ics });
-      if (this.isServer)
-        addOps.push({
-          kind: "put",
-          href: record.href,
-          groups: [...result.groups],
-          editedAt: now.getTime(),
-        });
-    }
-    await this.changed({ putTasks, expect, addOps });
+    await this.writeOrders(siblings, reorder(sorted, item.view.uid, targetIndex), "sortOrder");
   }
 
   /** Moves a task inside one part of *Focus*; `siblings` are that part's open tasks in shown order. */
@@ -926,16 +862,6 @@ export class AppService extends EventTarget implements ErrorSink {
     kind: "sortOrder" | "focusOrder",
   ): Promise<void> {
     const store = this.requireStore();
-    const now = new Date();
-    const changes: {
-      putTasks: TaskRecord[];
-      expect: { href: string; ics: string }[];
-      addOps: OutboxInput[];
-    } = {
-      putTasks: [],
-      expect: [],
-      addOps: [],
-    };
     const pairs = await Promise.all(
       moves.map(async (move) => {
         const target = siblings.find((s) => s.view?.uid === move.uid);
@@ -945,21 +871,9 @@ export class AppService extends EventTarget implements ErrorSink {
         return { move, record };
       }),
     );
-    for (const { move, record } of pairs) {
-      const result = applyEdit(record.ics, { kind, value: move.sortOrder }, now);
-      if (result.groups.length === 0) continue;
-      changes.putTasks.push({ ...record, ics: result.ics });
-      changes.expect.push({ href: record.href, ics: record.ics });
-      if (this.isServer) {
-        changes.addOps.push({
-          kind: "put",
-          href: record.href,
-          groups: [...result.groups],
-          editedAt: now.getTime(),
-        });
-      }
-    }
-    if (changes.putTasks.length > 0) await this.changed(changes);
+    const local = this.localEdit();
+    for (const { move, record } of pairs) local.edit(record, { kind, value: move.sortOrder });
+    if (!local.empty) await this.changed(local.changes());
   }
 
   /**
@@ -981,16 +895,13 @@ export class AppService extends EventTarget implements ErrorSink {
     const view = readTask(parseResource(record.ics));
     if (view.parentUid !== null)
       throw new HakenError("app", "Only top-level tasks move between lists", { path: href });
-    const now = new Date();
+    const local = this.localEdit();
     const targetItem = this.current.lists.find((l) => l.href === targetList);
     const top = orderOnTop(
       viewsOf((targetItem?.tasks ?? []).filter((t) => t.view !== null && !t.view.done)),
-      appleSeconds(now),
+      appleSeconds(local.now),
     );
     const steps = await this.stepRecords(record.list, view.uid);
-    const putTasks: TaskRecord[] = [];
-    const addOps: OutboxInput[] = [];
-    const expect: { href: string; ics: string | null }[] = [];
     const conflicts = (await store.conflicts()).filter((c) =>
       [record, ...steps].some((r) => r.href === c.href),
     );
@@ -1003,30 +914,27 @@ export class AppService extends EventTarget implements ErrorSink {
       throw new HakenError("app", "Target resource exists", { path: movedHref(taken.href) });
     for (const r of all) {
       const ics =
-        r === record ? applyEdit(r.ics, { kind: "sortOrder", value: top }, now).ics : r.ics;
-      const moved = movedHref(r.href);
-      putTasks.push({ ...r, href: moved, list: targetList, ics, etag: null, deleted: false });
-      expect.push({ href: moved, ics: null }, { href: r.href, ics: r.ics });
-      if (this.isServer) {
-        putTasks.push({ ...r, deleted: true });
-        addOps.push(
-          { kind: "put", href: moved, groups: resourceGroups(ics), editedAt: now.getTime() },
-          { kind: "delete", href: r.href, groups: [], editedAt: now.getTime() },
-        );
-      }
+        r === record ? applyEdit(r.ics, { kind: "sortOrder", value: top }, local.now).ics : r.ics;
+      local.create({
+        ...r,
+        href: movedHref(r.href),
+        list: targetList,
+        ics,
+        etag: null,
+        deleted: false,
+      });
+      local.delete(r);
     }
     // Conflict notes stay with the task: they move to its new path.
-    await this.changed({
-      putTasks,
-      addOps,
-      expect,
-      deleteTasks: this.isServer ? [] : [record, ...steps].map((r) => r.href),
-      deleteConflicts: conflicts.map((c) => c.id),
-      addConflicts: conflicts.map(({ id: _id, schema: _schema, ...c }) => ({
-        ...c,
-        href: movedHref(c.href),
-      })),
-    });
+    await this.changed(
+      local.changes({
+        deleteConflicts: conflicts.map((c) => c.id),
+        addConflicts: conflicts.map(({ id: _id, schema: _schema, ...c }) => ({
+          ...c,
+          href: movedHref(c.href),
+        })),
+      }),
+    );
     return newHref;
   }
 
@@ -1099,29 +1007,12 @@ export class AppService extends EventTarget implements ErrorSink {
         .filter((l) => !l.deleted && l.displayName !== ERRORLOGS)
         .map((l) => l.href),
     );
-    const now = new Date();
-    const putTasks: TaskRecord[] = [];
-    const expect: { href: string; ics: string }[] = [];
-    const addOps: OutboxInput[] = [];
+    const local = this.localEdit();
     for (const record of await store.tasks()) {
       if (record.deleted || record.invalid !== null || !userLists.has(record.list)) continue;
       const view = readTask(parseResource(record.ics));
-      if (!view.categories.includes(label)) continue;
-      const result = applyEdit(
-        record.ics,
-        { kind: "categories", value: next(view.categories) },
-        now,
-      );
-      if (result.groups.length === 0) continue;
-      putTasks.push({ ...record, ics: result.ics });
-      expect.push({ href: record.href, ics: record.ics });
-      if (this.isServer)
-        addOps.push({
-          kind: "put",
-          href: record.href,
-          groups: [...result.groups],
-          editedAt: now.getTime(),
-        });
+      if (view.categories.includes(label))
+        local.edit(record, { kind: "categories", value: next(view.categories) });
     }
     const order = await this.labelOrder();
     const nextOrder = relabelOrder(order, next);
@@ -1130,16 +1021,15 @@ export class AppService extends EventTarget implements ErrorSink {
     const emoji = await this.labelEmoji();
     const nextEmoji = relabelEmoji(emoji, next);
     const changedEmoji = labelEmojiJson(nextEmoji) !== labelEmojiJson(emoji);
-    if (putTasks.length === 0 && !changedOrder && !changedEmoji) return;
-    await this.changed({
-      putTasks,
-      expect,
-      addOps,
-      putState: {
-        ...(changedOrder ? { [LABEL_ORDER]: JSON.stringify(nextOrder) } : {}),
-        ...(changedEmoji ? { [LABEL_EMOJI]: labelEmojiJson(nextEmoji) } : {}),
-      },
-    });
+    if (local.empty && !changedOrder && !changedEmoji) return;
+    await this.changed(
+      local.changes({
+        putState: {
+          ...(changedOrder ? { [LABEL_ORDER]: JSON.stringify(nextOrder) } : {}),
+          ...(changedEmoji ? { [LABEL_EMOJI]: labelEmojiJson(nextEmoji) } : {}),
+        },
+      }),
+    );
   }
 
   useConflict(id: number): Promise<void> {
@@ -1151,28 +1041,9 @@ export class AppService extends EventTarget implements ErrorSink {
     if (conflict.group === "*")
       throw new HakenError("app", "Whole-resource notes cannot be applied", { id });
     const record = await this.taskRecord(conflict.href);
-    const now = new Date();
-    const result = applyEdit(
-      record.ics,
-      { kind: "restoreGroup", group: conflict.group, lines: conflict.lines },
-      now,
-    );
-    await this.changed({
-      putTasks: result.groups.length > 0 ? [{ ...record, ics: result.ics }] : [],
-      addOps:
-        this.isServer && result.groups.length > 0
-          ? [
-              {
-                kind: "put",
-                href: record.href,
-                groups: [...result.groups],
-                editedAt: now.getTime(),
-              },
-            ]
-          : [],
-      deleteConflicts: [id],
-      expect: [{ href: record.href, ics: record.ics }],
-    });
+    const local = this.localEdit();
+    local.edit(record, { kind: "restoreGroup", group: conflict.group, lines: conflict.lines });
+    await this.changed(local.changes({ deleteConflicts: [id] }));
   }
 
   dismissConflict(id: number): Promise<void> {
@@ -1283,10 +1154,7 @@ export class AppService extends EventTarget implements ErrorSink {
     const store = this.requireStore();
     await this.listRecord(listHref);
     const byUid = new Map((await store.tasks()).filter((t) => !t.deleted).map((t) => [t.uid, t]));
-    const now = Date.now();
-    const putTasks: TaskRecord[] = [];
-    const expect: { href: string; ics: string | null }[] = [];
-    const addOps: { kind: "put"; href: string; groups: string[]; editedAt: number }[] = [];
+    const local = this.localEdit();
     for (const item of preview.result.items) {
       const existing = byUid.get(item.view.uid);
       if (existing !== undefined) {
@@ -1295,24 +1163,15 @@ export class AppService extends EventTarget implements ErrorSink {
             uid: existing.uid,
           });
         }
-        putTasks.push({ ...existing, ics: item.ics });
-        expect.push({ href: existing.href, ics: existing.ics });
-        if (this.isServer)
-          addOps.push({
-            kind: "put",
-            href: existing.href,
-            groups: resourceGroups(item.ics),
-            editedAt: now,
-          });
+        local.replace(existing, item.ics);
         continue;
       }
       const name = /^[A-Za-z0-9._-]{1,200}$/.test(item.view.uid)
         ? item.view.uid
         : crypto.randomUUID();
-      const href = `${listHref}${name}.ics`;
-      putTasks.push({
+      local.create({
         schema: SCHEMA,
-        href,
+        href: `${listHref}${name}.ics`,
         list: listHref,
         uid: item.view.uid,
         ics: item.ics,
@@ -1320,11 +1179,8 @@ export class AppService extends EventTarget implements ErrorSink {
         deleted: false,
         invalid: null,
       });
-      expect.push({ href, ics: null });
-      if (this.isServer)
-        addOps.push({ kind: "put", href, groups: resourceGroups(item.ics), editedAt: now });
     }
-    await this.changed({ putTasks, expect, addOps });
+    await this.changed(local.changes());
   }
 
   // ------------------------------------------------------------ ErrorSink
@@ -1351,25 +1207,12 @@ export class AppService extends EventTarget implements ErrorSink {
           !readTask(parseResource(t.ics)).done,
       );
       if (open !== undefined) {
-        const now = new Date();
-        const ics = bumpErrorTask(open.ics, report, now);
-        await this.changed(
-          {
-            putTasks: [{ ...open, ics }],
-            addOps: this.isServer
-              ? [
-                  {
-                    kind: "put",
-                    href: open.href,
-                    groups: ["DESCRIPTION", "X-HAKEN-ERROR-COUNT"],
-                    editedAt: now.getTime(),
-                  },
-                ]
-              : [],
-            expect: [{ href: open.href, ics: open.ics }],
-          },
-          false,
-        );
+        const local = this.localEdit();
+        local.replace(open, bumpErrorTask(open.ics, report, local.now), [
+          "DESCRIPTION",
+          "X-HAKEN-ERROR-COUNT",
+        ]);
+        await this.changed(local.changes(), false);
         return true;
       }
     }
@@ -1380,32 +1223,20 @@ export class AppService extends EventTarget implements ErrorSink {
       list = await this.listRecord(href);
     }
     const uid = crypto.randomUUID();
-    const now = new Date();
-    const ics = createErrorTask(uid, report, print, appleSeconds(now), now);
-    const href = `${list.href}${uid}.ics`;
+    const local = this.localEdit();
     await this.meta.set("errorDay", today);
     await this.meta.set("errorCount", count + 1);
-    await this.changed(
-      {
-        putTasks: [
-          {
-            schema: SCHEMA,
-            href,
-            list: list.href,
-            uid,
-            ics,
-            etag: null,
-            deleted: false,
-            invalid: null,
-          },
-        ],
-        addOps: this.isServer
-          ? [{ kind: "put", href, groups: resourceGroups(ics), editedAt: now.getTime() }]
-          : [],
-        expect: [{ href, ics: null }],
-      },
-      false,
-    );
+    local.create({
+      schema: SCHEMA,
+      href: `${list.href}${uid}.ics`,
+      list: list.href,
+      uid,
+      ics: createErrorTask(uid, report, print, appleSeconds(local.now), local.now),
+      etag: null,
+      deleted: false,
+      invalid: null,
+    });
+    await this.changed(local.changes(), false);
     return true;
   }
 

@@ -8,7 +8,7 @@
 | `store/` | IndexedDB: meta database `haken` (accounts, settings); per account `haken-account-<id>`: lists, tasks, merge base, outbox, conflict notes, sync state. Records validated on read; `commit()` applies all changes in one transaction | `domain/` |
 | `net/` | All page requests: CalDAV, `/api`, and a same-origin loader for static files (locales, `config.json`) | `domain/` |
 | `sync/` | Pull, push, conflict handling | `domain/`, `store/`, `net/` |
-| `app/` | Commands (edit = store write + outbox entry), queries, events, loading locales and config, error tasks (`errors.ts`, [strict errors](adr/ADR-20261104-strict-errors.md)) | `domain/`, `store/`, `sync/`, `net/` |
+| `app/` | Commands, queries, events, loading locales and config, error tasks (`errors.ts`, [strict errors](adr/ADR-20261104-strict-errors.md)). Every task write of a command goes through `edits.ts` (store write, `expect`, outbox entry for server accounts, soft delete) | `domain/`, `store/`, `sync/`, `net/` |
 | `ui/` | Custom Elements (`app-root.ts`, `screens/`), DOM builder (`dom.ts`, no `innerHTML`), icons, routes, drag and drop (`ui/dnd/`, the only code allowed to write `style.transform`), i18n (`i18n.ts`), theming (`theme.ts`), platform detection | `domain/`, `app/` |
 | `main.ts` | Composition root: wires everything, registers the service worker | all |
 
