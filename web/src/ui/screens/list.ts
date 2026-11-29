@@ -1,5 +1,14 @@
 /** List screen (chapter 8, Screens: List). */
 import type { TaskItem } from "../../app/service.js";
+import {
+  defaultList,
+  focusParts,
+  type ListId,
+  labelUses,
+  localDate,
+  show,
+  userLists,
+} from "../../app/views.js";
 import { HakenError } from "../../domain/errors.js";
 import { isEmoji } from "../../domain/labels.js";
 import { ruleLocked } from "../../domain/vtodo.js";
@@ -9,8 +18,8 @@ import { afterRemoval, fill, h } from "../dom.js";
 import { pasteLines, submitField } from "../fields.js";
 import { t, tp } from "../i18n.js";
 import { icon } from "../icons.js";
-import { type ListId, toHash } from "../route.js";
-import { defaultList, focusParts, labelUses, localDate, show, userLists } from "../views.js";
+import { toHash } from "../route.js";
+
 import { backLink } from "./back.js";
 import { quickAddDialog } from "./quickadd.js";
 import { smartName } from "./sidebar.js";
@@ -178,20 +187,15 @@ export class HakenList extends HTMLElement {
       shown.smart === "focus"
         ? (() => {
             const p = focusParts(ctx.snapshot, ctx.now);
-            const part = (
-              name: "due" | "picked",
-              items: TaskItem[],
-              label: string,
-            ): HTMLElement | null => {
+            const part = (items: TaskItem[], label: string): HTMLElement | null => {
               if (items.length === 0) return null;
               const ul = h(
                 "ul",
                 { class: "tasks", "aria-label": label },
                 items.map((item) => taskRow(ctx, listId, item, true, true)),
               );
-              const hrefs = items.filter((i) => i.view !== null).map((i) => i.href);
               makeSortable(ul, (href, index) =>
-                ctx.run("ui.moveFocus", () => ctx.app.moveInFocus(href, name, hrefs, index)),
+                ctx.run("ui.move", () => ctx.app.move(listId, href, index)),
               );
               return h(
                 "section",
@@ -200,10 +204,7 @@ export class HakenList extends HTMLElement {
                 ul,
               );
             };
-            return [
-              part("due", p.due, t("focus.partDue")),
-              part("picked", p.picked, t("focus.partPicked")),
-            ];
+            return [part(p.due, t("focus.partDue")), part(p.picked, t("focus.partPicked"))];
           })()
         : null;
 
@@ -214,13 +215,9 @@ export class HakenList extends HTMLElement {
     );
     if (shown.sortable) {
       const label = shown.label;
-      const siblings = open.filter((i) => i.view !== null).map((i) => i.href);
       makeSortable(
         openList,
-        (href, index) =>
-          label === null
-            ? ctx.run("ui.move", () => ctx.app.move(href, index))
-            : ctx.run("ui.moveAmong", () => ctx.app.moveAmong(href, siblings, index)),
+        (href, index) => ctx.run("ui.move", () => ctx.app.move(listId, href, index)),
         (href, dropped) => drop(ctx, href, dropped, label),
       );
     }

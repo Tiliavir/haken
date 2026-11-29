@@ -1,14 +1,15 @@
 /** Task detail (chapter 8, Screens: Task; States: conflict notes). */
 import { ATTACHMENT_LIMIT, type TaskItem } from "../../app/service.js";
+import { dueDate, type ListId, labelNames, localDate, userLists } from "../../app/views.js";
 import { HakenError } from "../../domain/errors.js";
 import { type Attachment, type Due, ruleLocked, type TaskView } from "../../domain/vtodo.js";
 import type { Ctx } from "../context.js";
 import { afterRemoval, fill, h } from "../dom.js";
+import { dueAt, dueClock } from "../due.js";
 import { autosave, pasteLines, submitField } from "../fields.js";
 import { collator, formatDate, locale, t } from "../i18n.js";
 import { icon } from "../icons.js";
-import { type ListId, toHash } from "../route.js";
-import { dueAt, dueClock, dueDate, labelNames, localDate, userLists } from "../views.js";
+import { toHash } from "../route.js";
 import { backLink } from "./back.js";
 import { repeatRow } from "./repeat.js";
 import { checkCircle, formatSize, starButton } from "./taskparts.js";

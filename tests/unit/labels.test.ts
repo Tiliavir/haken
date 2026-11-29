@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Snapshot, TaskItem } from "../../web/src/app/service.js";
+import { labelCount, labelNames, labelTasks, labelUses } from "../../web/src/app/views.js";
 import {
   asLabelEmoji,
   asLabelOrder,
@@ -12,7 +13,6 @@ import {
   withLabelEmoji,
 } from "../../web/src/domain/labels.js";
 import { createTask, parseResource, readTask, type TaskView } from "../../web/src/domain/vtodo.js";
-import { labelCount, labelNames, labelTasks, labelUses } from "../../web/src/ui/views.js";
 
 const NOW = new Date("2026-11-08T10:00:00");
 const base = readTask(

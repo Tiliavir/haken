@@ -1,11 +1,12 @@
 /** Pieces shared by the list and task screens. */
 import type { TaskItem } from "../../app/service.js";
+import { dueDate, localDate } from "../../app/views.js";
 import type { TaskView } from "../../domain/vtodo.js";
 import type { Ctx } from "../context.js";
 import { h } from "../dom.js";
 import { formatDate, t } from "../i18n.js";
 import { icon } from "../icons.js";
-import { dueDate, localDate } from "../views.js";
+
 import { describeRule } from "./repeat.js";
 
 /** `locked`: completing depends on a repeat rule haken cannot edit. */

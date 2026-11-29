@@ -1,13 +1,20 @@
 /** Lists screen / desktop sidebar (chapter 8, Screens: Lists). */
 
+import {
+  type ListId,
+  labelCount,
+  labelNames,
+  SMART,
+  type SmartId,
+  smartCount,
+} from "../../app/views.js";
 import { moveLabel } from "../../domain/labels.js";
 import { type Ctx, syncStatus } from "../context.js";
 import { makeSortable } from "../dnd/sortable.js";
 import { fill, h } from "../dom.js";
 import { collator, t, tp } from "../i18n.js";
 import { type IconName, icon } from "../icons.js";
-import { type ListId, SMART, type SmartId, sameList, toHash } from "../route.js";
-import { labelCount, labelNames, smartCount } from "../views.js";
+import { sameList, toHash } from "../route.js";
 
 const SMART_ICON: Readonly<Record<SmartId, IconName>> = {
   focus: "focus",

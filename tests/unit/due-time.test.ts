@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { HakenError } from "../../web/src/domain/errors.js";
 import { applyEdit, createTask, parseResource, readTask } from "../../web/src/domain/vtodo.js";
-import { dueAt, dueClock } from "../../web/src/ui/views.js";
+import { dueAt, dueClock } from "../../web/src/ui/due.js";
 import { fixture, lines } from "./helpers.js";
 
 const NOW = new Date("2026-11-04T10:00:00Z");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Snapshot, TaskItem } from "../../web/src/app/service.js";
+import { focusTasks, quickAddGroups } from "../../web/src/app/views.js";
 import { InvalidInputError } from "../../web/src/domain/errors.js";
 import {
   applyEdit,
@@ -9,7 +10,6 @@ import {
   readTask,
   type TaskView,
 } from "../../web/src/domain/vtodo.js";
-import { focusTasks, quickAddGroups } from "../../web/src/ui/views.js";
 
 const NOW = new Date("2026-11-04T10:00:00");
 const base = createTask(

@@ -14,7 +14,6 @@ import {
   type ErrorReport,
   fingerprintOf,
 } from "../domain/errortask.js";
-import { asFocusOrder, type FocusPart } from "../domain/focus.js";
 import { type ImportResult, joinIcsFile, splitIcsFile } from "../domain/icsfile.js";
 import {
   asLabelEmoji,
@@ -55,6 +54,7 @@ import {
 import { homeOf, type Notice, QUARANTINE, quarantinedHref, SyncRunner } from "../sync/runner.js";
 import { LocalEdit } from "./edits.js";
 import { APP_VERSION, ErrorReporter, type ErrorSink } from "./errors.js";
+import { type ListId, manualOrder } from "./views.js";
 
 export type { Frequency, Recurrence, Weekday } from "../domain/recurrence.js";
 export type { Theme } from "../store/meta.js";
@@ -786,74 +786,19 @@ export class AppService extends EventTarget implements ErrorSink {
     await this.changed(local.changes({ deleteConflicts: conflicts }));
   }
 
-  /** Moves an open top-level task (or a step among its siblings) to `targetIndex`. */
-  move(href: string, targetIndex: number): Promise<void> {
-    return this.exclusive(() => this.moveNow(href, targetIndex));
-  }
-
-  private async moveNow(href: string, targetIndex: number): Promise<void> {
-    const item = this.findItem(href);
-    if (!item?.view) throw new HakenError("app", "Unknown task", { path: href });
-    const list = this.current.lists.find((l) => l.href === item.list);
-    if (list === undefined) throw new HakenError("app", "Unknown list", { path: item.list });
-    const siblings =
-      item.view.parentUid === null
-        ? list.tasks.filter((t) => t.view !== null && !t.view.done)
-        : (list.tasks.find((t) => t.view?.uid === item.view?.parentUid)?.steps ?? []);
-    const sorted = viewsOf(siblings).sort(compareTasks);
-    await this.writeOrders(siblings, reorder(sorted, item.view.uid, targetIndex), "sortOrder");
-  }
-
-  /** Moves a task inside one part of *Focus*; `siblings` are that part's open tasks in shown order. */
-  moveInFocus(
-    href: string,
-    part: FocusPart,
-    siblingHrefs: readonly string[],
-    targetIndex: number,
-  ): Promise<void> {
-    return this.exclusive(() => this.moveInFocusNow(href, part, siblingHrefs, targetIndex));
-  }
-
-  private async moveInFocusNow(
-    href: string,
-    part: FocusPart,
-    siblingHrefs: readonly string[],
-    targetIndex: number,
-  ): Promise<void> {
-    const siblings = this.siblingItems(href, siblingHrefs);
-    const views = asFocusOrder(viewsOf(siblings), part);
-    await this.writeOrders(
-      siblings,
-      reorder(views, uidOf(siblings, href), targetIndex),
-      "focusOrder",
-    );
-  }
-
   /**
-   * Moves a task among the open tasks of a view across lists (a label view);
-   * `siblingHrefs` are the view's open tasks. Writes `X-APPLE-SORT-ORDER`.
+   * Moves an open task to `targetIndex` in the manual order of `view` as shown
+   * (a list, a label view or a *Focus* part, `manualOrder` in `views.ts`).
    */
-  moveAmong(href: string, siblingHrefs: readonly string[], targetIndex: number): Promise<void> {
+  move(view: ListId, href: string, targetIndex: number): Promise<void> {
     return this.exclusive(async () => {
-      const siblings = this.siblingItems(href, siblingHrefs);
-      const views = viewsOf(siblings).sort(compareTasks);
+      const order = manualOrder(this.current, view, href, Date.now());
       await this.writeOrders(
-        siblings,
-        reorder(views, uidOf(siblings, href), targetIndex),
-        "sortOrder",
+        order.tasks,
+        reorder(order.views, uidOf(order.tasks, href), targetIndex),
+        order.property,
       );
     });
-  }
-
-  private siblingItems(href: string, siblingHrefs: readonly string[]): TaskItem[] {
-    const siblings = siblingHrefs.map((h) => {
-      const item = this.findItem(h);
-      if (!item?.view) throw new HakenError("app", "Unknown task", { path: h });
-      return item;
-    });
-    if (!siblings.some((s) => s.href === href))
-      throw new HakenError("app", "Moved task is not among its siblings", { path: href });
-    return siblings;
   }
 
   private async writeOrders(

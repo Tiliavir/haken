@@ -1,5 +1,6 @@
 /** The *Repeat* row of the task screen and the short rule text in list rows. */
 import type { TaskItem } from "../../app/service.js";
+import { dueDate, localDate } from "../../app/views.js";
 import {
   type Frequency,
   NEVER,
@@ -14,7 +15,6 @@ import type { Ctx } from "../context.js";
 import { h } from "../dom.js";
 import { formatDate, type Key, type PluralKey, t, tp } from "../i18n.js";
 import { icon } from "../icons.js";
-import { dueDate, localDate } from "../views.js";
 
 type Choice = "never" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly" | "custom";
 type Preset = Exclude<Choice, "never" | "custom">;
