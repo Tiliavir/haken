@@ -778,9 +778,7 @@ export class AppService extends EventTarget implements ErrorSink {
     );
     const targets = [record, ...steps];
     const hrefs = new Set(targets.map((t) => t.href));
-    const conflicts = (await store.conflicts())
-      .filter((c) => hrefs.has(c.href))
-      .map((c) => c.id);
+    const conflicts = (await store.conflicts()).filter((c) => hrefs.has(c.href)).map((c) => c.id);
     const local = this.localEdit();
     for (const t of targets) local.delete(t);
     await this.changed(local.changes({ deleteConflicts: conflicts }));
