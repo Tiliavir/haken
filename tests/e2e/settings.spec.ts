@@ -171,3 +171,79 @@ test("install: Chromium's install prompt is offered in setup", async ({ page }) 
   await expect(page.getByPlaceholder("Add a task")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("completing plays the bell after storing; un-completing and Off stay silent; Off survives a reload", async ({
+  page,
+}) => {
+  const problems = guard(page);
+  // Count bells: every played bell starts oscillators on the page's AudioContext.
+  await page.addInitScript(() => {
+    const w = window as unknown as { bells: number };
+    w.bells = 0;
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function (this: AudioContext) {
+      const osc = create.call(this);
+      const start = osc.start.bind(osc);
+      osc.start = (when?: number) => {
+        w.bells += 1;
+        start(when);
+      };
+      return osc;
+    };
+  });
+  const started = () => page.evaluate(() => (window as unknown as { bells: number }).bells);
+  await setupLocal(page);
+  await addTask(page, "Ring");
+  const row = page.locator(".task-row", { hasText: "Ring" });
+
+  expect(await started()).toBe(0);
+  await row.getByRole("button", { name: "Mark as completed" }).click();
+  await expect(page.locator("details.completed summary")).toHaveText("Completed · 1");
+  await expect.poll(started).toBeGreaterThan(0);
+  const afterComplete = await started();
+
+  await page.locator("details.completed summary").click();
+  await row.getByRole("button", { name: "Mark as not completed" }).click();
+  await expect(page.locator("details.completed")).toHaveCount(0);
+  expect(await started()).toBe(afterComplete);
+
+  await openSettings(page);
+  const sound = page.getByRole("group", { name: "Sound when completing" });
+  await expect(sound.getByRole("radio", { name: "On" })).toBeChecked();
+  await sound.getByText("Off", { exact: true }).click();
+  await expect(sound.getByRole("radio", { name: "Off" })).toBeChecked();
+  // Stored on the device (meta database), before reloading.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<unknown>((resolve, reject) => {
+            const open = indexedDB.open("haken");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const get = open.result
+                .transaction("settings")
+                .objectStore("settings")
+                .get("completionSound");
+              get.onsuccess = () => {
+                open.result.close();
+                resolve((get.result as { value?: unknown } | undefined)?.value);
+              };
+            };
+          }),
+      ),
+    )
+    .toBe(false);
+  await page.reload();
+  await openSettings(page);
+  await expect(
+    page.getByRole("group", { name: "Sound when completing" }).getByRole("radio", { name: "Off" }),
+  ).toBeChecked();
+
+  await page.getByRole("link", { name: /^Haken/ }).click();
+  await row.getByRole("button", { name: "Mark as completed" }).click();
+  await expect(page.locator("details.completed summary")).toHaveText("Completed · 1");
+  // After a reload the counter restarts: Off means no bell at all.
+  expect(await started()).toBe(0);
+  expect(problems).toEqual([]);
+});

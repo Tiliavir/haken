@@ -6,6 +6,10 @@ versions: [Semantic Versioning](https://semver.org/). Releasing is described in
 
 ## [Unreleased]
 
+### Added
+
+- Completing a task or checklist item plays a short bell; *Settings → Appearance → Sound when completing* turns it off on this device.
+
 ### Fixed
 
 - Tasks or imported files with a malformed date, time-zone or other value are rejected as invalid input with the property named, instead of being corrupted further on every save or failing with an internal error.

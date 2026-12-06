@@ -23,6 +23,8 @@ export interface Settings {
   readonly errorRecursions: number;
   /** App version whose *What's new* was shown; `null` = not yet remembered. */
   readonly seenVersion: string | null;
+  /** Bell when a task is completed. */
+  readonly completionSound: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   errorCount: 0,
   errorRecursions: 0,
   seenVersion: null,
+  completionSound: true,
 };
 
 type Key = keyof Settings;
@@ -55,6 +58,7 @@ const VALIDATORS: { readonly [K in Key]: (v: unknown) => v is Settings[K] } = {
   errorRecursions: (v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0,
   seenVersion: (v): v is string | null =>
     v === null || (typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v)),
+  completionSound: (v): v is boolean => typeof v === "boolean",
 };
 
 export class MetaStore {
