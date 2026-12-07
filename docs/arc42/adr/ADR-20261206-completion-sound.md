@@ -1,6 +1,6 @@
 # ADR-20261206: Completion sound
 
-Status: Proposed
+Status: Accepted
 
 ## Decision
 
