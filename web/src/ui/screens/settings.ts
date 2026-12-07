@@ -384,6 +384,25 @@ export class HakenSettings extends HTMLElement {
         ),
       ),
       h(
+        "fieldset",
+        { class: "segmented" },
+        h("legend", {}, t("settings.sound")),
+        ([true, false] as const).map((on) =>
+          h(
+            "label",
+            { class: "segment" },
+            h("input", {
+              type: "radio",
+              name: "sound",
+              value: on ? "on" : "off",
+              checked: s.settings.completionSound === on,
+              onchange: () => ctx.run("ui.sound", () => ctx.app.setSetting("completionSound", on)),
+            }),
+            h("span", {}, t(on ? "settings.on" : "settings.off")),
+          ),
+        ),
+      ),
+      h(
         "div",
         { class: "field-row" },
         h("label", { for: "language" }, t("settings.language")),

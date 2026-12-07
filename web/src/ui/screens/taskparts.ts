@@ -6,6 +6,7 @@ import type { Ctx } from "../context.js";
 import { h } from "../dom.js";
 import { formatDate, t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { playCompletionSound } from "../sound.js";
 
 import { describeRule } from "./repeat.js";
 
@@ -25,9 +26,12 @@ export function checkCircle(
       "aria-pressed": view.done ? "true" : "false",
       disabled: locked,
       onclick: () =>
-        ctx.run("ui.toggleDone", () =>
-          ctx.app.edit(item.href, { kind: "done", value: !view.done }),
-        ),
+        ctx.run("ui.toggleDone", async () => {
+          const completing = !view.done;
+          await ctx.app.edit(item.href, { kind: "done", value: completing });
+          // After the edit is stored: the sound reports success.
+          if (completing && ctx.snapshot.settings.completionSound) playCompletionSound();
+        }),
     },
     icon("check", "icon check-mark"),
   );

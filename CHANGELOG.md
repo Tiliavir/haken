@@ -4,7 +4,11 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 versions: [Semantic Versioning](https://semver.org/). Releasing is described in
 [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-07
+
+### Added
+
+- Completing a task or checklist item plays a short bell; *Settings → Appearance → Sound when completing* turns it off on this device.
 
 ### Fixed
 
