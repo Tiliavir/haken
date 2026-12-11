@@ -179,6 +179,8 @@ test("Focus: Quick add lists due soon, then important, then by list; adding keep
   await dialog.getByRole("button", { name: "Add “Soon” to Focus" }).click();
   await expect(dialog.locator(".quick-add-row .title")).toHaveText(["Later"]);
   await expect(dialog.getByRole("button", { name: "Add “Later” to Focus" })).toBeFocused();
+  // Adding re-renders the page; the dialog stays modal (top layer), not drawn below the page.
+  await expect(page.locator("dialog:modal")).toHaveCount(1);
   await dialog.getByRole("button", { name: "Close" }).click();
 
   // Same day added: the order ties by UID.
