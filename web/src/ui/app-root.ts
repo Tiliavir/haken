@@ -107,6 +107,8 @@ export class HakenApp extends HTMLElement {
   private focusNext: { readonly hash: string; readonly keys: readonly string[] } | null = null;
   private updateWaiting = false;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The screen in front of the toast, update bar and dialogs; the only child a render swaps. */
+  private screen: HTMLElement | null = null;
 
   attach(app: AppService): void {
     this.app = app;
@@ -237,7 +239,7 @@ export class HakenApp extends HTMLElement {
     const account = snapshot.account;
     if (!account?.ready) {
       this.setup.render(this.ctx(app, route));
-      fill(this, this.setup, this.toast, this.update, this.dialog);
+      this.show(this.setup);
       this.placeFocus(focus);
       return;
     }
@@ -266,15 +268,19 @@ export class HakenApp extends HTMLElement {
     } else {
       view = "lists";
     }
-    fill(
-      this,
-      h("div", { class: "shell", "data-view": view }, panes),
-      this.toast,
-      this.update,
-      this.reauth,
-      this.dialog,
-    );
+    this.show(h("div", { class: "shell", "data-view": view }, panes));
     this.placeFocus(focus);
+  }
+
+  /**
+   * Swaps only the screen. The dialogs, toast and update bar stay attached:
+   * a removed open modal dialog leaves the top layer and comes back as a
+   * non-modal one, drawn inline below the page (HTML, dialog removing steps).
+   */
+  private show(screen: HTMLElement): void {
+    if (this.screen === null) fill(this, screen, this.toast, this.update, this.reauth, this.dialog);
+    else if (this.screen !== screen) this.screen.replaceWith(screen);
+    this.screen = screen;
   }
 
   /** A focus requested by `navigate` wins, on its route; otherwise focus stays where it was. */
