@@ -4,6 +4,12 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 versions: [Semantic Versioning](https://semver.org/). Releasing is described in
 [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
+## [0.7.1] - 2026-12-11
+
+### Fixed
+
+- *Quick add*, *What's new* and the other dialogs stay on top of the page while it updates, instead of moving below it.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

@@ -47,6 +47,9 @@ test("after an update, What's new shows each unseen version once", async ({ page
   await expect(dialog.getByRole("heading", { level: 3 }).first()).toHaveText(`Version ${VERSION}`);
   await expect(dialog.getByRole("heading", { name: "Version 0.2.0" })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "Version 0.1.0" })).toHaveCount(0);
+  // A re-render (here: a hash change) keeps the dialog modal, not drawn below the page.
+  await page.evaluate(() => window.dispatchEvent(new HashChangeEvent("hashchange")));
+  await expect(page.locator("dialog:modal")).toHaveCount(1);
   await dialog.getByRole("button", { name: "OK" }).click();
   await expect(dialog).toHaveCount(0);
 
