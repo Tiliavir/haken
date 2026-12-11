@@ -131,6 +131,16 @@ describe("rules", () => {
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "inline event handler in index.html");
     assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i, "inline script in index.html");
   });
+  // A detached open modal dialog leaves the top layer and comes back drawn below the page (0.7.1).
+  test("<haken-app> replaces its children only in show(): its dialogs stay attached", () => {
+    const root = code(join(SRC, "ui", "app-root.ts"));
+    assert.equal(root.match(/\bfill\(\s*this\s*,/g)?.length, 1, "fill(this, …) outside show()");
+    assert.doesNotMatch(root, /\bthis\.(replaceChildren|innerText|textContent)\b/);
+    assert.match(
+      root,
+      /private show\([^)]*\): void \{\n\s*if \(this\.screen === null\) fill\(this,/,
+    );
+  });
   // no-referrer makes Firefox send Origin: null, which the gateway refuses. The page's policy
   // comes only from the gateway header (static.go, asserted in its test), not from a meta tag.
   test("fetch referrer policy is same-origin; no referrer meta tag", () => {
