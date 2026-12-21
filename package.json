@@ -6,9 +6,9 @@
   "license": "0BSD",
   "scripts": {},
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@playwright/test": "1.65.2",
-    "typescript": "7.0.2",
-    "vnu-jar": "26.11.28"
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.1",
+    "typescript": "7.1.2",
+    "vnu-jar": "26.12.17"
   }
 }
